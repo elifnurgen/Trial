@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -75,6 +76,17 @@ class ChemScanViewModel(application: Application) : AndroidViewModel(application
     private val _scannerState = MutableStateFlow(ScannerUiState())
     val scannerState: StateFlow<ScannerUiState> = _scannerState.asStateFlow()
 
+    private val _discoveredIngredients = MutableStateFlow<List<IngredientInfo>>(emptyList())
+    val discoveredIngredients: StateFlow<List<IngredientInfo>> = _discoveredIngredients.asStateFlow()
+
+    val allIngredients: StateFlow<List<IngredientInfo>> = _discoveredIngredients
+        .map { discovered -> SampleChemRepository.ingredientCatalog + discovered }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = SampleChemRepository.ingredientCatalog
+        )
+
     private val _ingredientAiState = MutableStateFlow<AiUiState>(AiUiState.Idle)
     val ingredientAiState: StateFlow<AiUiState> = _ingredientAiState.asStateFlow()
 
@@ -84,10 +96,18 @@ class ChemScanViewModel(application: Application) : AndroidViewModel(application
     private val _enrichmentAiState = MutableStateFlow<AiUiState>(AiUiState.Idle)
     val enrichmentAiState: StateFlow<AiUiState> = _enrichmentAiState.asStateFlow()
 
+    private val _homeAiState = MutableStateFlow<AiUiState>(AiUiState.Idle)
+    val homeAiState: StateFlow<AiUiState> = _homeAiState.asStateFlow()
+
+    private val _homeResearchState = MutableStateFlow<AiUiState>(AiUiState.Idle)
+    val homeResearchState: StateFlow<AiUiState> = _homeResearchState.asStateFlow()
+
     private var ingredientAiJob: Job? = null
     private var reportAiJob: Job? = null
     private var labelOcrJob: Job? = null
     private var enrichJob: Job? = null
+    private var homeAiJob: Job? = null
+    private var homeResearchJob: Job? = null
 
     fun selectProductForAnalysis(productId: String) {
         val found = _historyList.value.firstOrNull { it.id == productId } ?: return
@@ -383,10 +403,13 @@ class ChemScanViewModel(application: Application) : AndroidViewModel(application
         }
 
         viewModelScope.launch {
+            val lang = userSettings.value.language
             _scannerState.update { it.copy(isAnalyzing = true, inlineFeedback = null) }
-            delay(250)
+            resetReportAi()
+            resetEnrichmentAi()
 
-            val analysis = if (demoMatch != null && state.selectedImageUri == null) {
+            var analysis = if (demoMatch != null && state.selectedImageUri == null) {
+                delay(200)
                 demoMatch
             } else {
                 val source = when {
@@ -402,8 +425,65 @@ class ChemScanViewModel(application: Application) : AndroidViewModel(application
                     selectedCategory = state.selectedCategory,
                     imageUriString = state.selectedImageUri,
                     imageResId = state.selectedSampleImageRes,
-                    sourceType = source
+                    sourceType = source,
+                    extraCatalog = _discoveredIngredients.value
                 )
+            }
+
+            // Automatically research any missing ingredients with AI and add them to the app catalog
+            if (analysis.unrecognizedTokens.isNotEmpty()) {
+                val missingTokens = analysis.unrecognizedTokens
+                try {
+                    val aiIngredients = aiRepo.enrichIngredientsWithAi(
+                        tokens = missingTokens,
+                        category = analysis.category,
+                        language = lang
+                    )
+                    if (aiIngredients.isNotEmpty()) {
+                        addDiscoveredIngredients(aiIngredients)
+                        val mergedIngredients = analysis.ingredients + aiIngredients
+                        val remainingTokens = if (missingTokens.size > 8) missingTokens.drop(8) else emptyList()
+                        analysis = analysis.copy(
+                            ingredients = mergedIngredients,
+                            unrecognizedTokens = remainingTokens,
+                            sourceType = if (analysis.sourceType == AnalysisSource.AI_VISION) {
+                                AnalysisSource.AI_VISION
+                            } else {
+                                AnalysisSource.AI_ASSISTED
+                            },
+                            isAiAssisted = true,
+                            summaryTr = "${mergedIngredients.size} bileşen listelendi (yerel katalog + Yapay Zekâ tarafından araştırılıp eklenen bileşenler). Kesin risk değerlendirmesi konsantrasyon ve kullanım koşullarına bağlıdır.",
+                            summaryEn = "${mergedIngredients.size} ingredients listed (local catalog + AI-researched ingredients). Reliable risk assessment depends on concentration and usage conditions."
+                        )
+                        _enrichmentAiState.value = AiUiState.Success(
+                            if (lang == AppLanguage.TR) {
+                                "${aiIngredients.size} yeni bileşen yapay zekâ ile araştırılıp bileşenlere eklendi."
+                            } else {
+                                "${aiIngredients.size} missing ingredient(s) researched and added by AI."
+                            }
+                        )
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    Log.e(TAG, "Auto AI enrichment timed out during analysis", e)
+                    _enrichmentAiState.value = AiUiState.Error(
+                        if (lang == AppLanguage.TR) {
+                            "Eksik bileşenler zaman aşımı nedeniyle otomatik araştırılamadı. Tekrar deneyebilirsiniz."
+                        } else {
+                            "Could not auto-research missing ingredients due to timeout. You can retry below."
+                        }
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Auto AI enrichment failed during analysis", e)
+                    _enrichmentAiState.value = AiUiState.Error(
+                        e.localizedMessage ?: if (lang == AppLanguage.TR) {
+                            "Eksik bileşenler yapay zekâ ile araştırılamadı."
+                        } else {
+                            "Failed to auto-research missing ingredients."
+                        }
+                    )
+                }
             }
 
             if (demoMatch == null || state.selectedImageUri != null) {
@@ -411,8 +491,6 @@ class ChemScanViewModel(application: Application) : AndroidViewModel(application
             }
             _currentAnalysis.value = analysis
             analysis.ingredients.firstOrNull()?.let { _selectedIngredient.value = it }
-            resetReportAi()
-            resetEnrichmentAi()
 
             _scannerState.update { it.copy(isAnalyzing = false) }
             onComplete()
@@ -445,6 +523,7 @@ class ChemScanViewModel(application: Application) : AndroidViewModel(application
                     return@launch
                 }
 
+                addDiscoveredIngredients(aiIngredients)
                 val mergedIngredients = current.ingredients + aiIngredients
                 val remainingTokens = if (tokens.size > 8) tokens.drop(8) else emptyList()
                 val updated = current.copy(
@@ -466,9 +545,9 @@ class ChemScanViewModel(application: Application) : AndroidViewModel(application
                 }
                 _enrichmentAiState.value = AiUiState.Success(
                     if (lang == AppLanguage.TR) {
-                        "${aiIngredients.size} bileşen yapay zekâ tarafından yapılandırıldı."
+                        "${aiIngredients.size} bileşen yapay zekâ tarafından araştırılıp eklendi."
                     } else {
-                        "${aiIngredients.size} ingredient(s) structured by AI."
+                        "${aiIngredients.size} ingredient(s) researched and added by AI."
                     }
                 )
             } catch (e: TimeoutCancellationException) {
@@ -571,6 +650,186 @@ class ChemScanViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun askHomeAi(question: String) {
+        val trimmed = question.trim()
+        if (trimmed.isEmpty()) return
+        val settings = userSettings.value
+
+        val looksLikeIngredientOnly = !trimmed.contains("?") &&
+            trimmed.split(Regex("\\s+")).size <= 3 &&
+            SampleChemRepository.searchIngredients(trimmed, _discoveredIngredients.value).isEmpty()
+
+        if (looksLikeIngredientOnly) {
+            researchAndAddIngredient(trimmed)
+            return
+        }
+
+        homeAiJob?.cancel()
+        homeAiJob = viewModelScope.launch {
+            _homeAiState.value = AiUiState.Loading
+            try {
+                var latestText = ""
+                aiRepo.streamHomeAssistantAnswer(
+                    userQuestion = trimmed,
+                    knownIngredients = allIngredients.value,
+                    sensitivityFocus = settings.sensitivityFocus,
+                    language = settings.language
+                ).collect { accumulated ->
+                    latestText = accumulated
+                    _homeAiState.value = AiUiState.Streaming(accumulated)
+                }
+                if (latestText.isNotBlank()) {
+                    _homeAiState.value = AiUiState.Success(latestText)
+                } else {
+                    _homeAiState.value = AiUiState.Error(
+                        if (settings.language == AppLanguage.TR) "Boş yanıt döndü." else "Empty response received."
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Home AI assistant timed out", e)
+                _homeAiState.value = AiUiState.Error(
+                    if (settings.language == AppLanguage.TR) "Yanıt zaman aşımına uğradı. Tekrar deneyin." else "Response timed out. Please retry."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Home AI assistant failed", e)
+                _homeAiState.value = AiUiState.Error(
+                    e.localizedMessage ?: if (settings.language == AppLanguage.TR) "Yapay zekâ yanıtı alınamadı." else "Could not get AI response."
+                )
+            }
+        }
+    }
+
+    fun researchAndAddIngredient(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        val settings = userSettings.value
+        val lang = settings.language
+
+        val existing = SampleChemRepository.searchIngredients(trimmed, _discoveredIngredients.value).firstOrNull()
+        if (existing != null) {
+            streamAnswerForIngredientOnHome(existing, settings.sensitivityFocus, lang)
+            return
+        }
+
+        homeResearchJob?.cancel()
+        homeAiJob?.cancel()
+        homeResearchJob = viewModelScope.launch {
+            _homeResearchState.value = AiUiState.Loading
+            _homeAiState.value = AiUiState.Loading
+            try {
+                val researched = aiRepo.enrichIngredientsWithAi(
+                    tokens = listOf(trimmed),
+                    category = ProductCategory.COSMETIC,
+                    language = lang
+                )
+                val firstItem = researched.firstOrNull()
+                if (firstItem == null) {
+                    val err = if (lang == AppLanguage.TR) {
+                        "'$trimmed' için bileşen profili oluşturulamadı."
+                    } else {
+                        "Could not create an ingredient profile for '$trimmed'."
+                    }
+                    _homeResearchState.value = AiUiState.Error(err)
+                    _homeAiState.value = AiUiState.Error(err)
+                    return@launch
+                }
+
+                addDiscoveredIngredients(researched)
+                _selectedIngredient.value = firstItem
+                _homeResearchState.value = AiUiState.Success(firstItem.inciName)
+
+                val summaryQuestion = if (lang == AppLanguage.TR) {
+                    "${firstItem.inciName} nedir, ne amaçla kullanılır, hangi maruziyet yolları ve kanıt/belirsizlik noktaları vardır?"
+                } else {
+                    "What is ${firstItem.inciName}, what is it used for, and what are its exposure routes and established vs. uncertain evidence?"
+                }
+
+                var latestText = ""
+                aiRepo.streamIngredientAnswer(
+                    ingredient = firstItem,
+                    userQuestion = summaryQuestion,
+                    sensitivityFocus = settings.sensitivityFocus,
+                    language = lang
+                ).collect { accumulated ->
+                    latestText = accumulated
+                    _homeAiState.value = AiUiState.Streaming(accumulated)
+                }
+                if (latestText.isNotBlank()) {
+                    _homeAiState.value = AiUiState.Success(latestText)
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Home ingredient research timed out", e)
+                val msg = if (lang == AppLanguage.TR) "Araştırma zaman aşımına uğradı. Tekrar deneyin." else "Research timed out. Please retry."
+                _homeResearchState.value = AiUiState.Error(msg)
+                _homeAiState.value = AiUiState.Error(msg)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Home ingredient research failed", e)
+                val msg = e.localizedMessage ?: if (lang == AppLanguage.TR) "Bileşen araştırılamadı." else "Could not research ingredient."
+                _homeResearchState.value = AiUiState.Error(msg)
+                _homeAiState.value = AiUiState.Error(msg)
+            }
+        }
+    }
+
+    private fun streamAnswerForIngredientOnHome(
+        ingredient: IngredientInfo,
+        sensitivityFocus: String,
+        language: AppLanguage
+    ) {
+        homeAiJob?.cancel()
+        homeAiJob = viewModelScope.launch {
+            _homeAiState.value = AiUiState.Loading
+            try {
+                val question = if (language == AppLanguage.TR) {
+                    "${ingredient.inciName} bileşeni hakkında bilgi ve kanıt özeti ver."
+                } else {
+                    "Summarize properties and scientific evidence for ${ingredient.inciName}."
+                }
+                var latestText = ""
+                aiRepo.streamIngredientAnswer(
+                    ingredient = ingredient,
+                    userQuestion = question,
+                    sensitivityFocus = sensitivityFocus,
+                    language = language
+                ).collect { accumulated ->
+                    latestText = accumulated
+                    _homeAiState.value = AiUiState.Streaming(accumulated)
+                }
+                if (latestText.isNotBlank()) {
+                    _homeAiState.value = AiUiState.Success(latestText)
+                }
+            } catch (e: TimeoutCancellationException) {
+                _homeAiState.value = AiUiState.Error(
+                    if (language == AppLanguage.TR) "Yanıt zaman aşımına uğradı." else "Response timed out."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _homeAiState.value = AiUiState.Error(
+                    e.localizedMessage ?: if (language == AppLanguage.TR) "Yanıt alınamadı." else "Could not get answer."
+                )
+            }
+        }
+    }
+
+    private fun addDiscoveredIngredients(newItems: List<IngredientInfo>) {
+        if (newItems.isEmpty()) return
+        _discoveredIngredients.update { current ->
+            val existingKeys = (SampleChemRepository.ingredientCatalog + current)
+                .map { SampleChemRepository.normalizeText(it.inciName) }
+                .toMutableSet()
+            val toAdd = newItems.filter { item ->
+                val norm = SampleChemRepository.normalizeText(item.inciName)
+                existingKeys.add(norm)
+            }
+            if (toAdd.isEmpty()) current else toAdd + current
+        }
+    }
+
     fun resetIngredientAi() {
         ingredientAiJob?.cancel()
         _ingredientAiState.value = AiUiState.Idle
@@ -584,6 +843,13 @@ class ChemScanViewModel(application: Application) : AndroidViewModel(application
     fun resetEnrichmentAi() {
         enrichJob?.cancel()
         _enrichmentAiState.value = AiUiState.Idle
+    }
+
+    fun resetHomeAi() {
+        homeAiJob?.cancel()
+        homeResearchJob?.cancel()
+        _homeAiState.value = AiUiState.Idle
+        _homeResearchState.value = AiUiState.Idle
     }
 
     fun updateProfile(userName: String, sensitivityFocus: String) {

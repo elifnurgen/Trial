@@ -534,6 +534,82 @@ class ChemAiRepository {
         }
     }
 
+    fun streamHomeAssistantAnswer(
+        userQuestion: String,
+        knownIngredients: List<IngredientInfo>,
+        sensitivityFocus: String,
+        language: AppLanguage
+    ): Flow<String> = flow {
+        val normQuery = com.example.data.SampleChemRepository.normalizeText(userQuestion)
+        val matchedContext = knownIngredients.filter { item ->
+            val inci = com.example.data.SampleChemRepository.normalizeText(item.inciName)
+            val tr = com.example.data.SampleChemRepository.normalizeText(item.commonNameTr)
+            val eCode = item.eCode?.lowercase(Locale.ROOT)
+            (inci.length >= 3 && normQuery.contains(inci)) ||
+                (tr.length >= 3 && normQuery.contains(tr)) ||
+                (eCode != null && normQuery.replace(" ", "").contains(eCode))
+        }.take(5)
+
+        val contextBlock = if (matchedContext.isNotEmpty()) {
+            matchedContext.joinToString("\n") { ing ->
+                "- ${ing.inciName} (${ing.commonNameTr}${ing.eCode?.let { ", $it" } ?: ""}, CAS: ${ing.casNumber}): ${if (language == AppLanguage.TR) ing.propertiesTr else ing.propertiesEn}"
+            }
+        } else {
+            if (language == AppLanguage.TR) {
+                "Uygulama sözlüğünde doğrudan eşleşen kayıt bulunmadı; genel bilimsel kimya ve toksikoloji ilkelerine göre yanıtla."
+            } else {
+                "No direct catalog match was found; answer using established chemistry and toxicology principles."
+            }
+        }
+
+        val prompt = if (language == AppLanguage.TR) {
+            """
+            Uygulamadaki Eşleşen Bileşen Bağlamı:
+            $contextBlock
+
+            Kullanıcı Hassasiyet Odağı: $sensitivityFocus
+            Kullanıcı Sorusu / İncelenen Terim: $userQuestion
+
+            Lütfen CHEM-SCAN kullanıcısına Türkçe, net ve dengeli yanıt ver:
+            - Bileşenin veya ürün grubunun ne işe yaradığını kısaca açıkla.
+            - Yerleşik bilimsel kanıtlar ile etikette eksik/belirsiz olan noktaları (konsantrasyon/doz, maruziyet yolu, kullanım koşulları) ayır.
+            - Bir bileşenin yalnızca varlığının ürünü tehlikeli yapmayacağını unutma.
+            - Sahte kaynak, makale veya uydurma CAS numarası verme.
+            """.trimIndent()
+        } else {
+            """
+            Matched App Catalog Context:
+            $contextBlock
+
+            User Sensitivity Focus: $sensitivityFocus
+            User Question / Query: $userQuestion
+
+            Provide a clear, balanced educational answer in English:
+            - Explain what the ingredient or product category does.
+            - Distinguish established scientific evidence from missing label factors (concentration/dose, exposure route, usage conditions).
+            - Never classify a product as dangerous based solely on ingredient presence.
+            - Do not invent academic references or fake CAS numbers.
+            """.trimIndent()
+        }
+
+        val fullText = runWithFallback(primaryTextModel, fallbackTextModel) { model ->
+            val accumulated = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    accumulated.append(delta)
+                    emit(accumulated.toString())
+                }
+            }
+            accumulated.toString()
+        }
+        if (fullText.isBlank()) {
+            throw IllegalStateException(
+                if (language == AppLanguage.TR) "Yapay zekâ boş yanıt döndürdü." else "AI returned an empty response."
+            )
+        }
+    }
+
     private fun defaultRoutesFor(category: ProductCategory): List<ExposureRoute> = when (category) {
         ProductCategory.FOOD_BEVERAGE -> listOf(ExposureRoute.ORAL)
         ProductCategory.COSMETIC -> listOf(ExposureRoute.DERMAL, ExposureRoute.OCULAR)

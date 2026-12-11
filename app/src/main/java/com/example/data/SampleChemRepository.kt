@@ -1349,7 +1349,8 @@ object SampleChemRepository {
         selectedCategory: ProductCategory?,
         imageUriString: String?,
         imageResId: Int?,
-        sourceType: AnalysisSource
+        sourceType: AnalysisSource,
+        extraCatalog: List<IngredientInfo> = emptyList()
     ): ProductAnalysis {
         val tokens = rawIngredients
             .split(",", ";", "\n", "•", "(", ")")
@@ -1360,7 +1361,7 @@ object SampleChemRepository {
         val unmatched = mutableListOf<String>()
 
         tokens.forEach { token ->
-            val found = matchToken(token)
+            val found = matchToken(token, extraCatalog)
             if (found != null) {
                 if (matched.none { it.id == found.id }) {
                     matched.add(found)
@@ -1459,12 +1460,16 @@ object SampleChemRepository {
             .replace(Regex("\\s+"), " ")
             .trim()
 
-    fun searchIngredients(query: String): List<IngredientInfo> {
+    fun searchIngredients(
+        query: String,
+        extraCatalog: List<IngredientInfo> = emptyList()
+    ): List<IngredientInfo> {
         val norm = normalizeText(query)
         if (norm.isEmpty()) return emptyList()
         val compact = norm.replace(" ", "").replace("-", "")
+        val combined = ingredientCatalog + extraCatalog
 
-        return ingredientCatalog.filter { item ->
+        return combined.filter { item ->
             normalizeText(item.inciName).contains(norm) ||
                 normalizeText(item.commonNameTr).contains(norm) ||
                 normalizeText(item.commonNameEn).contains(norm) ||
@@ -1493,7 +1498,10 @@ object SampleChemRepository {
         }
     }
 
-    private fun matchToken(token: String): IngredientInfo? {
+    private fun matchToken(
+        token: String,
+        extraCatalog: List<IngredientInfo> = emptyList()
+    ): IngredientInfo? {
         val norm = normalizeText(token)
         val compactCode = norm.replace(" ", "").replace("-", "")
 
@@ -1637,11 +1645,14 @@ object SampleChemRepository {
         synonyms[norm]?.let { return findIngredientById(it) }
         synonyms[compactCode]?.let { return findIngredientById(it) }
 
-        return ingredientCatalog.firstOrNull { item ->
-            item.inciName.lowercase(Locale.ROOT) == norm ||
+        val combined = ingredientCatalog + extraCatalog
+        return combined.firstOrNull { item ->
+            normalizeText(item.inciName) == norm ||
+                normalizeText(item.commonNameTr) == norm ||
+                normalizeText(item.commonNameEn) == norm ||
                 item.casNumber == norm ||
                 item.eCode?.lowercase(Locale.ROOT) == compactCode ||
-                (item.inciName.lowercase(Locale.ROOT).contains(norm) && norm.length >= 4)
+                (normalizeText(item.inciName).contains(norm) && norm.length >= 4)
         }
     }
 }

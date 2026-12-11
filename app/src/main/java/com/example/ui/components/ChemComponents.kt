@@ -554,12 +554,18 @@ fun AiAssistantCard(
     aiState: AiUiState,
     quickPrompts: List<String>,
     onAskQuestion: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    title: String = strings.aiAssistantTitle,
+    subtitle: String = strings.aiAssistantSubtitle,
+    placeholder: String = strings.aiQuestionPlaceholder,
+    researchButtonLabel: String? = null,
+    isResearching: Boolean = false,
+    onResearchClick: ((String) -> Unit)? = null
 ) {
     var questionInput by rememberSaveable { mutableStateOf("") }
     var lastSubmitted by rememberSaveable { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
-    val isBusy = aiState is AiUiState.Loading || aiState is AiUiState.Streaming
+    val isBusy = aiState is AiUiState.Loading || aiState is AiUiState.Streaming || isResearching
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -582,12 +588,12 @@ fun AiAssistantCard(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = strings.aiAssistantTitle,
+                        text = title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = strings.aiAssistantSubtitle,
+                        text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -631,7 +637,7 @@ fun AiAssistantCard(
                     onValueChange = { questionInput = it },
                     placeholder = {
                         Text(
-                            text = strings.aiQuestionPlaceholder,
+                            text = placeholder,
                             style = MaterialTheme.typography.bodySmall
                         )
                     },
@@ -662,6 +668,52 @@ fun AiAssistantCard(
                     )
                 ) {
                     Text(text = strings.aiAskBtn)
+                }
+            }
+
+            if (researchButtonLabel != null && onResearchClick != null && questionInput.isNotBlank()) {
+                OutlinedButton(
+                    onClick = {
+                        val trimmed = questionInput.trim()
+                        if (trimmed.isNotEmpty() && !isBusy) {
+                            focusManager.clearFocus()
+                            lastSubmitted = trimmed
+                            onResearchClick(trimmed)
+                        }
+                    },
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("home_ai_research_add_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, TurquoiseAccent.copy(alpha = 0.6f))
+                ) {
+                    if (isResearching) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = TurquoiseAccent
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(
+                            text = strings.homeAiResearchingMsg,
+                            color = TurquoiseAccent
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = TurquoiseAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(
+                            text = researchButtonLabel,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
 

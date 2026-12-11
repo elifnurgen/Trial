@@ -84,6 +84,7 @@ import coil.compose.AsyncImage
 import com.example.data.SampleChemRepository
 import com.example.model.AiUiState
 import com.example.model.AppStrings
+import com.example.model.IngredientInfo
 import com.example.model.ProductCategory
 import com.example.ui.components.CameraCaptureDialog
 import com.example.ui.components.DemoDisclaimerBanner
@@ -104,6 +105,7 @@ import com.example.viewmodel.ScannerUiState
 fun ProductScannerScreen(
     strings: AppStrings,
     state: ScannerUiState,
+    extraCatalog: List<IngredientInfo> = emptyList(),
     onImagePicked: (Uri?) -> Unit,
     onReadImageWithAi: () -> Unit,
     onCategorySelected: (ProductCategory) -> Unit,
@@ -129,8 +131,12 @@ fun ProductScannerScreen(
     val lastToken = remember(state.manualIngredientsInput) {
         state.manualIngredientsInput.substringAfterLast(",").trim()
     }
-    val tokenSuggestions = remember(lastToken) {
-        if (lastToken.length >= 2) SampleChemRepository.searchIngredients(lastToken).take(5) else emptyList()
+    val tokenSuggestions = remember(lastToken, extraCatalog) {
+        if (lastToken.length >= 2) {
+            SampleChemRepository.searchIngredients(lastToken, extraCatalog).take(5)
+        } else {
+            emptyList()
+        }
     }
 
     val takePictureLauncher = rememberLauncherForActivityResult(

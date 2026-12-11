@@ -104,9 +104,13 @@ fun ChemScanApp(
     val currentAnalysis by viewModel.currentAnalysis.collectAsStateWithLifecycle()
     val selectedIngredient by viewModel.selectedIngredient.collectAsStateWithLifecycle()
     val scannerState by viewModel.scannerState.collectAsStateWithLifecycle()
+    val allIngredients by viewModel.allIngredients.collectAsStateWithLifecycle()
+    val discoveredIngredients by viewModel.discoveredIngredients.collectAsStateWithLifecycle()
     val ingredientAiState by viewModel.ingredientAiState.collectAsStateWithLifecycle()
     val reportAiState by viewModel.reportAiState.collectAsStateWithLifecycle()
     val enrichmentAiState by viewModel.enrichmentAiState.collectAsStateWithLifecycle()
+    val homeAiState by viewModel.homeAiState.collectAsStateWithLifecycle()
+    val homeResearchState by viewModel.homeResearchState.collectAsStateWithLifecycle()
 
     val strings = stringsFor(settings.language)
 
@@ -215,7 +219,13 @@ fun ChemScanApp(
                             HomeScreen(
                                 strings = strings,
                                 settings = settings,
+                                allIngredients = allIngredients,
+                                discoveredIngredients = discoveredIngredients,
                                 recentProducts = historyList,
+                                homeAiState = homeAiState,
+                                homeResearchState = homeResearchState,
+                                onAskHomeAi = viewModel::askHomeAi,
+                                onResearchAndAddIngredient = viewModel::researchAndAddIngredient,
                                 onScanProductClick = { navigateToTab(ChemRoutes.SCANNER) },
                                 onImagePickedForScan = { uri ->
                                     viewModel.onImagePicked(uri)
@@ -245,6 +255,7 @@ fun ChemScanApp(
                             ProductScannerScreen(
                                 strings = strings,
                                 state = scannerState,
+                                extraCatalog = discoveredIngredients,
                                 onImagePicked = viewModel::onImagePicked,
                                 onReadImageWithAi = viewModel::readSelectedImageWithAi,
                                 onCategorySelected = viewModel::onCategorySelected,

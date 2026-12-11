@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -37,6 +38,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,11 +68,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SampleChemRepository
+import com.example.model.AiUiState
 import com.example.model.AppLanguage
 import com.example.model.AppStrings
 import com.example.model.IngredientInfo
 import com.example.model.ProductAnalysis
 import com.example.model.UserProfileSettings
+import com.example.ui.components.AiAssistantCard
+import com.example.ui.components.AiBadgeChip
 import com.example.ui.components.ChemScanLogoMark
 import com.example.ui.components.DemoDataChip
 import com.example.ui.components.DemoDisclaimerBanner
@@ -78,6 +83,8 @@ import com.example.ui.components.EvidenceLevelPill
 import com.example.ui.components.RecentProductCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.DeepNavy
+import com.example.ui.theme.EvidenceInsufficient
+import com.example.ui.theme.EvidenceInsufficientBg
 import com.example.ui.theme.NavySecondary
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.TurquoiseAccent
@@ -88,7 +95,13 @@ import com.example.ui.theme.TurquoiseSoftBg
 fun HomeScreen(
     strings: AppStrings,
     settings: UserProfileSettings,
+    allIngredients: List<IngredientInfo>,
+    discoveredIngredients: List<IngredientInfo>,
     recentProducts: List<ProductAnalysis>,
+    homeAiState: AiUiState,
+    homeResearchState: AiUiState,
+    onAskHomeAi: (String) -> Unit,
+    onResearchAndAddIngredient: (String) -> Unit,
     onScanProductClick: () -> Unit,
     onImagePickedForScan: (Uri) -> Unit,
     onManualEntryClick: () -> Unit,
@@ -118,8 +131,9 @@ fun HomeScreen(
     val focusManager = LocalFocusManager.current
     val isTr = settings.language == AppLanguage.TR
 
-    val matchingIngredients = remember(searchQuery) {
-        if (searchQuery.isBlank()) emptyList() else SampleChemRepository.searchIngredients(searchQuery)
+    val matchingIngredients = remember(searchQuery, discoveredIngredients) {
+        if (searchQuery.isBlank()) emptyList()
+        else SampleChemRepository.searchIngredients(searchQuery, discoveredIngredients)
     }
     val matchingProducts = remember(searchQuery, recentProducts) {
         if (searchQuery.isBlank()) emptyList() else SampleChemRepository.searchProducts(searchQuery, recentProducts)
@@ -207,51 +221,12 @@ fun HomeScreen(
                         )
                     }
                     items(matchingIngredients, key = { "search_ing_${it.id}" }) { ingredient ->
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onIngredientClick(ingredient) },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Text(
-                                        text = ingredient.inciName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = if (isTr) ingredient.commonNameTr else ingredient.commonNameEn,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    val codeBadge = listOfNotNull(
-                                        ingredient.eCode?.let { "${strings.eCodeLabel}: $it" },
-                                        "${strings.casLabel}: ${ingredient.casNumber}"
-                                    ).joinToString(" • ")
-                                    Text(
-                                        text = codeBadge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TurquoiseAccent
-                                    )
-                                }
-                                EvidenceLevelPill(level = ingredient.evidenceLevel, strings = strings)
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = strings.healthInfoTitle,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        HomeIngredientResultCard(
+                            ingredient = ingredient,
+                            isTr = isTr,
+                            strings = strings,
+                            onClick = { onIngredientClick(ingredient) }
+                        )
                     }
                 }
 
@@ -273,13 +248,16 @@ fun HomeScreen(
                     }
                 }
 
-                if (matchingIngredients.isEmpty() && matchingProducts.isEmpty()) {
-                    item(key = "search_empty") {
+                if (matchingIngredients.isEmpty()) {
+                    item(key = "search_ai_research") {
+                        val isResearching = homeResearchState is AiUiState.Loading
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_search_ai_research_card"),
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                            border = BorderStroke(1.dp, TurquoiseAccent.copy(alpha = 0.45f))
                         ) {
                             Column(
                                 modifier = Modifier.padding(18.dp),
@@ -290,6 +268,57 @@ fun HomeScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
+                                Button(
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        onResearchAndAddIngredient(searchQuery)
+                                    },
+                                    enabled = !isResearching,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = TurquoiseAccent,
+                                        contentColor = PureWhite
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .testTag("home_search_ai_research_button")
+                                ) {
+                                    if (isResearching) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = PureWhite,
+                                            strokeWidth = 2.dp
+                                        )
+                                        Spacer(modifier = Modifier.size(8.dp))
+                                        Text(text = strings.homeAiResearchingMsg)
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.size(8.dp))
+                                        Text(
+                                            text = strings.homeAiResearchAddBtn,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                if (homeResearchState is AiUiState.Error) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = EvidenceInsufficientBg
+                                    ) {
+                                        Text(
+                                            text = homeResearchState.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = EvidenceInsufficient,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                }
                                 OutlinedButton(
                                     onClick = { onSearchAnalyzeInScanner(searchQuery) },
                                     shape = RoundedCornerShape(12.dp),
@@ -299,6 +328,15 @@ fun HomeScreen(
                                 }
                             }
                         }
+                    }
+                }
+
+                if (homeAiState !is AiUiState.Idle) {
+                    item(key = "search_home_ai_answer") {
+                        HomeAiStreamAnswerCard(
+                            strings = strings,
+                            aiState = homeAiState
+                        )
                     }
                 }
             } else {
@@ -351,7 +389,7 @@ fun HomeScreen(
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
-                                            text = "${SampleChemRepository.ingredientCatalog.size} ${strings.quickStatsLabel}",
+                                            text = "${allIngredients.size} ${strings.quickStatsLabel}",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = PureWhite
                                         )
@@ -441,6 +479,44 @@ fun HomeScreen(
                     }
                 }
 
+                // Home Screen AI Chemistry Assistant
+                item(key = "home_ai_assistant") {
+                    AiAssistantCard(
+                        strings = strings,
+                        aiState = homeAiState,
+                        quickPrompts = listOf(
+                            strings.homeAiQuickPrompt1,
+                            strings.homeAiQuickPrompt2,
+                            strings.homeAiQuickPrompt3
+                        ),
+                        onAskQuestion = onAskHomeAi,
+                        title = strings.homeAiTitle,
+                        subtitle = strings.homeAiSubtitle,
+                        placeholder = strings.homeAiPlaceholder,
+                        researchButtonLabel = strings.homeAiResearchAddBtn,
+                        isResearching = homeResearchState is AiUiState.Loading,
+                        onResearchClick = onResearchAndAddIngredient,
+                        modifier = Modifier.testTag("home_ai_assistant_card")
+                    )
+                }
+
+                // AI-Researched & Added Ingredients Catalog Section
+                if (discoveredIngredients.isNotEmpty()) {
+                    item(key = "home_ai_added_header") {
+                        SectionHeader(
+                            title = "${strings.homeAiAddedSectionTitle} (${discoveredIngredients.size})"
+                        )
+                    }
+                    items(discoveredIngredients, key = { "home_ai_ing_${it.id}" }) { ingredient ->
+                        HomeIngredientResultCard(
+                            ingredient = ingredient,
+                            isTr = isTr,
+                            strings = strings,
+                            onClick = { onIngredientClick(ingredient) }
+                        )
+                    }
+                }
+
                 if (settings.showDemoLabels) {
                     item(key = "home_demo_banner") {
                         DemoDisclaimerBanner(
@@ -519,3 +595,138 @@ private fun HomeActionTile(
         }
     }
 }
+
+@Composable
+private fun HomeIngredientResultCard(
+    ingredient: IngredientInfo,
+    isTr: Boolean,
+    strings: AppStrings,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_ingredient_card_${ingredient.id}")
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (ingredient.isAiGenerated) {
+                TurquoiseAccent.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.outline
+            }
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (ingredient.isAiGenerated) {
+                    AiBadgeChip(label = strings.homeAiAddedBadge)
+                }
+                Text(
+                    text = ingredient.inciName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (isTr) ingredient.commonNameTr else ingredient.commonNameEn,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val codeBadge = listOfNotNull(
+                    ingredient.eCode?.let { "${strings.eCodeLabel}: $it" },
+                    "${strings.casLabel}: ${ingredient.casNumber}"
+                ).joinToString(" • ")
+                Text(
+                    text = codeBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TurquoiseAccent
+                )
+            }
+            EvidenceLevelPill(level = ingredient.evidenceLevel, strings = strings)
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = strings.healthInfoTitle,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeAiStreamAnswerCard(
+    strings: AppStrings,
+    aiState: AiUiState
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_search_ai_answer_card"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, TurquoiseAccent.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            when (aiState) {
+                is AiUiState.Idle -> Unit
+                is AiUiState.Loading -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = TurquoiseAccent
+                        )
+                        Text(
+                            text = strings.aiThinkingMsg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                is AiUiState.Streaming -> {
+                    AiBadgeChip(label = strings.aiBadgeLabel)
+                    Text(
+                        text = aiState.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                is AiUiState.Success -> {
+                    AiBadgeChip(label = strings.aiBadgeLabel)
+                    Text(
+                        text = aiState.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = strings.aiDisclaimerNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                is AiUiState.Error -> {
+                    Text(
+                        text = aiState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EvidenceInsufficient
+                    )
+                }
+            }
+        }
+    }
+}
+

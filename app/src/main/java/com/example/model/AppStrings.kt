@@ -166,7 +166,18 @@ data class AppStrings(
     val cameraSystemFallbackBtn: String,
     val cameraInitError: String,
     val cameraCaptureError: String,
-    val browseDeviceFilesBtn: String
+    val browseDeviceFilesBtn: String,
+    // Home AI Assistant & Auto Research
+    val homeAiTitle: String,
+    val homeAiSubtitle: String,
+    val homeAiPlaceholder: String,
+    val homeAiResearchAddBtn: String,
+    val homeAiResearchingMsg: String,
+    val homeAiAddedBadge: String,
+    val homeAiAddedSectionTitle: String,
+    val homeAiQuickPrompt1: String,
+    val homeAiQuickPrompt2: String,
+    val homeAiQuickPrompt3: String
 )
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {
@@ -329,7 +340,17 @@ private val TurkishStrings = AppStrings(
     cameraSystemFallbackBtn = "Sistem Kamerası",
     cameraInitError = "Cihaz kamerasına bağlanılamadı. Sistem kamerasını veya galeriyi kullanabilirsiniz.",
     cameraCaptureError = "Fotoğraf kaydedilemedi. Lütfen tekrar deneyin.",
-    browseDeviceFilesBtn = "Cihazdaki Tüm Fotoğraflar / Dosyalar"
+    browseDeviceFilesBtn = "Cihazdaki Tüm Fotoğraflar / Dosyalar",
+    homeAiTitle = "Ana Sayfa Yapay Zekâ Asistanı",
+    homeAiSubtitle = "Herhangi bir bileşen, E-kodu veya ürün içeriği hakkında soru sorun; eksik bileşenleri sözlüğe ekleyin.",
+    homeAiPlaceholder = "Örn: Retinol nedir veya E330, E211 farkı ne?",
+    homeAiResearchAddBtn = "Yapay Zekâ ile Araştır ve Bileşenlere Ekle",
+    homeAiResearchingMsg = "Yapay zekâ bileşeni araştırıp sözlüğe ekliyor...",
+    homeAiAddedBadge = "Yapay Zekâ ile Eklendi",
+    homeAiAddedSectionTitle = "Yapay Zekâ ile Eklenen Bileşenler",
+    homeAiQuickPrompt1 = "E330 ve E211 günlük tüketimde ne anlama gelir?",
+    homeAiQuickPrompt2 = "Şampuan etiketinde hangi yüzey aktiflere bakılır?",
+    homeAiQuickPrompt3 = "Bir bileşenin varlığı ürünü tehlikeli yapar mı?"
 )
 
 private val EnglishStrings = AppStrings(
@@ -487,5 +508,15 @@ private val EnglishStrings = AppStrings(
     cameraSystemFallbackBtn = "System Camera",
     cameraInitError = "Could not connect to device camera. Try system camera or device gallery.",
     cameraCaptureError = "Could not save photo. Please try again.",
-    browseDeviceFilesBtn = "Browse All Device Photos / Files"
+    browseDeviceFilesBtn = "Browse All Device Photos / Files",
+    homeAiTitle = "Home AI Chemistry Assistant",
+    homeAiSubtitle = "Ask about any ingredient, E-code, or product label; research & add missing ingredients.",
+    homeAiPlaceholder = "e.g., What is Retinol or how does E330 differ from E211?",
+    homeAiResearchAddBtn = "Research & Add to Ingredients with AI",
+    homeAiResearchingMsg = "AI is researching and adding ingredient...",
+    homeAiAddedBadge = "Added by AI",
+    homeAiAddedSectionTitle = "AI-Added Ingredients",
+    homeAiQuickPrompt1 = "What do E330 and E211 do in beverages?",
+    homeAiQuickPrompt2 = "What surfactants appear on shampoo labels?",
+    homeAiQuickPrompt3 = "Does ingredient presence alone make a product unsafe?"
 )
