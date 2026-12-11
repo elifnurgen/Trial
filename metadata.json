@@ -1,0 +1,6 @@
+{
+  "name": "CHEM-SCAN",
+  "description": "Tüketici ürünlerinin kimyasal içeriklerini analiz eden ve bilimsel kanıt düzeyleriyle sağlık bilgisi sunan mobil uygulama.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
